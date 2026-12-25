@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#020912">
+<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>一份圣诞礼物</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#020912;color:#ffe7bf;font-family:STKaiti,KaiTi,"Songti SC",serif}
+body,main{height:100vh;height:100dvh;overflow:hidden;display:grid;place-items:center}
+main{position:relative;width:min(100vw,56.25vh);width:min(100vw,56.25dvh);background:radial-gradient(ellipse at center,#112740,#020912 75%)}
+img,iframe,section{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+img{opacity:0;transition:opacity .6s}
+section{display:grid;place-content:center;text-align:center;background:linear-gradient(transparent 68%,#020912bd)}
+svg{width:54px;margin:auto;fill:#ffeac7;filter:drop-shadow(0 0 12px #e7b576)}
+footer{position:absolute;bottom:max(8%,env(safe-area-inset-bottom));left:4%;right:4%;text-shadow:0 2px 6px #000}
+p{font-size:1rem;letter-spacing:.13em;line-height:1.75;margin:.6em auto}
+#line{width:50%;height:2px;margin:auto;background:#ffeac72f}i{display:block;background:#ffdda2;height:100%;transform-origin:left;transform:scaleX(0);transition:transform .25s;box-shadow:0 0 7px #fad7a0}
+button{background:none;color:inherit;border:1px solid #ffdda277;padding:.5em 1em;border-radius:3em;font:inherit;cursor:pointer}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <img id="photo" alt="">
+  <section>
+    <svg id="star" viewBox="0 0 80 90" aria-hidden="true"><path d="M40 1 Q43 40 73 45 Q43 48 40 89 Q37 48 7 45 Q37 40 40 1M63 2 Q64 14 74 15 Q64 16 63 28 Q62 16 52 15 Q62 14 63 2"/></svg>
+    <footer><p id="msg" role="status">正在打开礼物…</p><div id="line"><i></i></div><button hidden>重新加载</button></footer>
+  </section>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const msg=$('#msg'), incomplete='请复制完整链接到浏览器打开<br>记得带上 # 和后面的所有字符';
+const sizes=[404962,3042870,1814488,3670753,3670753,3670754,3810831,3810831,3208450,3208451];
+const total=sizes.reduce((a,b)=>a+b,0);
+const loaded=sizes.map(()=>0);
+const progress=()=>{
+  if($('#line').hidden)return;
+  const value=Math.min(1,loaded.reduce((a,b)=>a+b,0)/total);
+  $('i').style.transform='scaleX('+value+')';
+  msg.textContent='正在打开礼物  '+Math.floor(value*100)+'%';
+};
+function alertUser(note, retry=false){
+  msg.innerHTML=note;$('#line').hidden=true;$('button').hidden=!retry;
+}
+$('button').onclick=()=>location.reload();
+window.addEventListener('hashchange',()=>location.reload());
+async function download(n) {
+  const abort=new AbortController();
+  let timer;
+  function reset(){clearTimeout(timer);timer=setTimeout(()=>abort.abort(),25000)}
+  reset();
+  try{
+    const res=await fetch('./'+n+'.bin',{signal:abort.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!res.ok)throw Error('network');
+    const out=new Uint8Array(sizes[n]);
+    if(res.body && res.body.getReader){
+      const reader=res.body.getReader();
+      let offset=0;
+      for(;;){
+        const {value,done}=await reader.read();
+        if(done)break;
+        reset();out.set(value,offset);offset+=value.length;loaded[n]=offset;progress();
+      }
+      if(offset!==out.length)throw Error('incomplete');
+    }else{
+      const data=new Uint8Array(await res.arrayBuffer());
+      if(data.byteLength!==out.length)throw Error('incomplete');
+      out.set(data);loaded[n]=data.length;progress();
+    }
+    return out;
+  }finally{clearTimeout(timer)}
+}
+async function openGift(){
+  const token=location.hash.slice(1);
+  if(!/^[a-zA-Z0-9_-]{43}$/.test(token))return alertUser(incomplete);
+  if(!window.crypto||!crypto.subtle)return alertUser('请复制完整链接到手机浏览器打开');
+  const raw=Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+  const key=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);
+  const parts=[];
+  const media=(first,last,type)=>URL.createObjectURL(new Blob(parts.slice(first,last),{type}));
+  let stop=false;
+  async function extract(n){
+    let bytes;
+    for(let pass=0;pass<2;pass++){
+      try { bytes=await download(n);break }catch(e){if(pass)throw e}
+    }
+    parts[n]=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:new TextEncoder().encode('card-'+n)},key,bytes.subarray(12));
+  }
+  await extract(0);
+  const photo=$('#photo');
+  photo.onload=()=>{$('#star').hidden=true;photo.style.opacity='1'};
+  photo.src=media(0,1,'image/jpeg');
+  let next=1;
+  async function lane(){
+    while(!stop && next<sizes.length){
+      try{await extract(next++)}catch(e){stop=true;throw e}
+    }
+  }
+  await Promise.all([lane(),lane(),lane(),lane()]);
+  const html=new TextDecoder().decode(parts[1])
+      .replace('@@COVER@@',photo.src)
+      .replace('@@MUSIC@@',media(2,3,'audio/mp4'))
+      .replace('@@SKY@@',media(3,6,'video/mp4'))
+      .replace('@@TREE@@',media(6,8,'video/mp4'))
+      .replace('@@WISH@@',media(8,10,'video/mp4'));
+  parts.length=0;
+  const frame=document.createElement('iframe');
+  frame.title='圣诞礼物';
+  frame.allow='autoplay';
+  frame.referrerPolicy='no-referrer';
+  frame.onload=()=>{$('main').hidden=true};
+  frame.srcdoc=html;
+  document.body.append(frame);
+}
+openGift().catch(err=>{
+  if(err.name==='OperationError')alertUser(incomplete);
+  else alertUser('加载中断，请检查网络后重试',true);
+});
+</script>
+</body>
+</html>
